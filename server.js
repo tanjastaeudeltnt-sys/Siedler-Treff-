@@ -238,6 +238,8 @@ const DATEIEN = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/manifest.json': ['manifest.json', 'application/manifest+json'],
   '/icon.png': ['icon.png', 'image/png'],
+  '/icon-192.png': ['icon-192.png', 'image/png'],
+  '/apple-touch-icon.png': ['apple-touch-icon.png', 'image/png'],
   '/reise.js': ['reise.js', 'text/javascript; charset=utf-8'],
   '/assist.js': ['assist.js', 'text/javascript; charset=utf-8'],
 };
