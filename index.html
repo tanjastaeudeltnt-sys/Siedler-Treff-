@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#8c3b1f">
+<title>Siedler-Treff</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon.png">
+<style>
+:root{--holz:#8c3b1f;--sand:#f3e4c3;--karte:#fffaf0;--tinte:#33241a;--gold:#d99a1e;--wiese:#4f7a35}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Georgia,serif;background:var(--sand);color:var(--tinte);min-height:100dvh}
+header{background:var(--holz);color:#fff;padding:14px 16px;font-size:1.3rem;font-weight:bold;text-align:center;border-bottom:5px solid var(--gold)}
+main{padding:16px 16px 100px;max-width:520px;margin:auto}
+.karte{background:var(--karte);border:2px solid #c9a86a;border-radius:14px;padding:14px;margin-bottom:14px}
+h2{font-size:1.1rem;margin-bottom:10px}
+input,select,button{font:inherit;width:100%;padding:11px;border-radius:10px;border:2px solid #c9a86a;background:#fff;color:var(--tinte);margin-bottom:9px}
+button{background:var(--holz);border-color:var(--holz);color:#fff;font-weight:bold;cursor:pointer}
+button.hell{background:transparent;color:var(--holz)}
+label{font-size:.85rem}
+.zeile{display:flex;gap:10px;align-items:center}
+.zeile .rest{flex:1;min-width:0;overflow-wrap:anywhere}
+.klein{font-size:.8rem;opacity:.7}
+.bild{width:42px;height:42px;flex:none;background:var(--wiese) center/cover;color:#fff;display:grid;place-items:center;font-weight:bold;clip-path:polygon(50% 0,93% 25%,93% 75%,50% 100%,7% 75%,7% 25%)}
+.bild.gross{width:110px;height:110px;font-size:2.5rem;margin:0 auto 12px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--holz);padding-bottom:env(safe-area-inset-bottom);border-top:4px solid var(--gold)}
+nav button{margin:0;border:0;border-radius:0;background:none;font-size:.8rem;opacity:.6}
+nav button span{display:block;font-size:1.5rem}
+nav button.an{opacity:1;background:#0003}
+.msg{margin-bottom:12px}
+#meldung{position:fixed;left:16px;right:16px;bottom:100px;background:var(--tinte);color:#fff;padding:12px;border-radius:10px;text-align:center;z-index:5}
+.gruss{position:fixed;inset:0;background:#000a;display:grid;place-items:center;padding:24px;z-index:9}
+.gruss .karte{max-width:380px;text-align:center;font-size:1.15rem}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>⬢ Siedler-Treff</header>
+<main id="inhalt"></main>
+<nav id="nav" hidden></nav>
+<div id="meldung" hidden></div>
+<script>
+const $ = id => document.getElementById(id);
+const merk = {
+  get(k){try{return localStorage.getItem(k)}catch{return null}},
+  set(k,v){try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch{}}
+};
+let token = merk.get('token'), ich = null, tab = 'start', offen = null, takt = null, ansicht = 0;
+let einladung = new URLSearchParams(location.search).get('code');
+
+// Elemente bauen (Texte werden nie als HTML eingefügt)
+function el(tag, attr = {}, ...kinder){
+  const e = document.createElement(tag);
+  for (const [k,v] of Object.entries(attr)) k.startsWith('on') ? e[k] = v : e.setAttribute(k, v);
+  e.append(...kinder.filter(k => k != null));
+  return e;
+}
+const karte = (...k) => el('div', {class:'karte'}, ...k);
+const knopf = (t, fn, cls = '') => el('button', {type:'button', class:cls, onclick:e => tu(e.currentTarget, fn)}, t);
+function bild(p, gross){
+  const d = el('div', {class:'bild' + (gross ? ' gross' : '')});
+  if (p.bild) d.style.backgroundImage = 'url("' + p.bild + '")'; else d.textContent = p.name[0].toUpperCase();
+  return d;
+}
+let meldeZeit;
+function melde(t){
+  $('meldung').textContent = t; $('meldung').hidden = false;
+  clearTimeout(meldeZeit); meldeZeit = setTimeout(() => $('meldung').hidden = true, 3500);
+}
+async function tu(b, fn){
+  if (b) b.disabled = true;
+  try { await fn(); } catch(e) { melde(e.message); }
+  if (b) b.disabled = false;
+}
+async function api(pfad, daten){
+  let r, j;
+  try {
+    r = await fetch('/api/' + pfad, {
+      method: daten ? 'POST' : 'GET',
+      headers: {Authorization:'Bearer ' + token, 'Content-Type':'application/json'},
+      body: daten ? JSON.stringify(daten) : undefined
+    });
+    j = await r.json();
+  } catch { throw new Error('Keine Verbindung. Bitte nochmal versuchen.'); }
+  if (r.status === 401) abmelden();
+  if (!r.ok) throw new Error(j.fehler);
+  return j;
+}
+function abmelden(){
+  token = null; ich = null; offen = null; tab = 'start'; merk.set('token', null); clearTimeout(takt); zeige();
+}
+function zeige(){
+  clearTimeout(takt); ansicht++;
+  $('nav').hidden = !ich;
+  if (!ich) return anmeldung();
+  $('nav').replaceChildren(...[['start','🏠','Start'],['runden','💬','Runden'],['halle','🏆','Ruhmeshalle']].map(([k,s,t]) =>
+    el('button', {class: tab === k ? 'an' : '', onclick:() => { tab = k; offen = null; zeige(); }}, el('span', {}, s), t)));
+  tu(null, {start, runden, halle}[tab]);
+}
+const setze = (...k) => $('inhalt').replaceChildren(...k.filter(Boolean));
+
+function anmeldung(){
+  const n = el('input', {placeholder:'Benutzername', autocomplete:'username', autocapitalize:'off', maxlength:20});
+  const p = el('input', {placeholder:'Passwort', type:'password', autocomplete:'current-password'});
+  const los = art => async () => {
+    const j = await api(art, {login:n.value, passwort:p.value});
+    token = j.token; ich = j.ich; merk.set('token', token);
+    if (j.gruss) begruessung(j.gruss);
+    await nachAnmeldung();
+  };
+  setze(karte(el('h2', {}, 'Willkommen!'), n, p, knopf('Anmelden', los('login')), knopf('Neu registrieren', los('register'), 'hell'),
+    el('p', {class:'klein'}, 'Bitte kein Passwort nehmen, das du woanders benutzt.')));
+}
+async function nachAnmeldung(){
+  if (einladung) {
+    const code = einladung; einladung = null; history.replaceState(null, '', '/');
+    try { offen = (await api('beitreten', {code})).id; tab = 'runden'; } catch(e) { melde(e.message); }
+  }
+  zeige();
+}
+function begruessung(t){
+  const d = el('div', {class:'gruss'}, karte(el('p', {style:'font-size:3rem'}, '🎄🎁'), el('p', {style:'margin:12px 0'}, t),
+    el('button', {onclick:() => d.remove()}, 'Los geht’s')));
+  document.body.append(d);
+}
+
+async function start(){
+  const nr = ansicht;
+  const {siege} = await api('halle');
+  if (nr !== ansicht) return;
+  const meine = siege.filter(s => s.sieger.id === ich.id).length;
+  const name = el('input', {value:ich.name, maxlength:30});
+  const login = el('input', {value:ich.login, maxlength:20, autocapitalize:'off'});
+  let neuesBild;
+  const datei = el('input', {type:'file', accept:'image/*', onchange:async () => {
+    try {
+      const img = await createImageBitmap(datei.files[0]);
+      const c = el('canvas', {width:160, height:160}), m = Math.min(img.width, img.height);
+      c.getContext('2d').drawImage(img, (img.width-m)/2, (img.height-m)/2, m, m, 0, 0, 160, 160);
+      neuesBild = c.toDataURL('image/jpeg', .8);
+      melde('Bild ausgewählt. Jetzt noch speichern.');
+    } catch { melde('Dieses Bild geht leider nicht.'); }
+  }});
+  setze(
+    karte(bild(ich, true), el('h2', {style:'text-align:center'}, ich.name),
+      el('p', {style:'text-align:center'}, meine + (meine === 1 ? ' Sieg' : ' Siege'))),
+    karte(el('h2', {}, 'Profil'), el('label', {}, 'Name'), name, el('label', {}, 'Benutzername (zum Anmelden)'), login,
+      el('label', {}, 'Profilbild'), datei,
+      knopf('Speichern', async () => {
+        ich = (await api('profil', {name:name.value, login:login.value, bild:neuesBild})).ich;
+        zeige(); melde('Gespeichert!');
+      }),
+      knopf('Abmelden', abmelden, 'hell')));
+}
+
+async function runden(){
+  if (offen) return rundeZeigen();
+  const nr = ansicht;
+  const {runden} = await api('runden');
+  if (nr !== ansicht) return;
+  const name = el('input', {placeholder:'Name, z. B. Heiligabend-Runde', maxlength:40});
+  const code = el('input', {placeholder:'Code, z. B. K7M2QX', maxlength:6, autocapitalize:'characters'});
+  const oeffne = id => { offen = id; zeige(); };
+  setze(
+    ...runden.map(r => el('div', {class:'karte', onclick:() => oeffne(r.id)},
+      el('h2', {}, '⬢ ' + r.name), el('p', {class:'klein'}, r.anzahl + ' dabei · Code ' + r.code))),
+    karte(el('h2', {}, 'Neue Runde'), name, knopf('Erstellen', async () => oeffne((await api('runden', {name:name.value})).id))),
+    karte(el('h2', {}, 'Runde beitreten'), code, knopf('Beitreten', async () => oeffne((await api('beitreten', {code:code.value})).id))));
+}
+
+async function rundeZeigen(){
+  const nr = ansicht, rid = offen;
+  const r = await api('runde?id=' + rid);
+  if (nr !== ansicht) return;
+  const chat = el('div'), dabei = el('p', {class:'klein'}), wahl = el('select');
+  const punkte = el('input', {type:'number', value:10, min:2, max:20});
+  const eingabe = el('input', {placeholder:'Nachricht …', maxlength:500, style:'margin:0'});
+  let stand = '';
+  const fuellen = d => {
+    const neu = JSON.stringify(d);
+    if (neu === stand) return;
+    stand = neu;
+    dabei.textContent = 'Dabei: ' + d.mitglieder.map(m => m.name).join(', ');
+    const alt = wahl.value;
+    wahl.replaceChildren(...d.mitglieder.map(m => el('option', {value:m.id}, m.name)));
+    if (d.mitglieder.some(m => m.id === alt)) wahl.value = alt;
+    chat.replaceChildren(...(d.chat.length ? d.chat.map(m => el('div', {class:'zeile msg'}, bild(m.von),
+      el('div', {class:'rest'},
+        el('div', {class:'klein'}, m.von.name + ' · ' + new Date(m.zeit).toLocaleString('de-DE', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'})),
+        el('div', {}, m.text)))) : [el('p', {class:'klein msg'}, 'Noch keine Nachrichten.')]));
+  };
+  const senden = el('form', {class:'zeile', onsubmit:e => {
+    e.preventDefault();
+    tu(null, async () => {
+      const t = eingabe.value.trim(); if (!t) return;
+      eingabe.value = '';
+      try { await api('chat', {id:rid, text:t}); } catch(x) { eingabe.value = t; throw x; }
+      fuellen(await api('runde?id=' + rid));
+    });
+  }}, el('div', {class:'rest'}, eingabe), el('button', {style:'width:auto;margin:0'}, '➤'));
+  fuellen(r);
+  setze(
+    knopf('← Alle Runden', () => { offen = null; zeige(); }, 'hell'),
+    karte(el('h2', {}, r.name), el('p', {}, 'Code: ', el('b', {}, r.code)), dabei,
+      knopf('Einladungslink teilen', async () => {
+        const url = location.origin + '/?code=' + r.code;
+        try {
+          if (navigator.share) await navigator.share({title:'Siedler-Treff', text:'Komm in unsere Runde!', url});
+          else { await navigator.clipboard.writeText(url); melde('Link kopiert!'); }
+        } catch(e) { if (e.name !== 'AbortError') melde(url); }
+      }, 'hell')),
+    karte(el('h2', {}, 'Chat'), chat, senden),
+    karte(el('h2', {}, '🏆 Sieger eintragen'), wahl, el('label', {}, 'Siegpunkte'), punkte,
+      knopf('In die Ruhmeshalle', async () => {
+        await api('sieg', {id:rid, sieger:wahl.value, punkte:Number(punkte.value)});
+        fuellen(await api('runde?id=' + rid)); melde('Eingetragen!');
+      })));
+  const nachladen = async () => {
+    if (nr !== ansicht) return;
+    try { if (!document.hidden) { const d = await api('runde?id=' + rid); if (nr === ansicht) fuellen(d); } } catch {}
+    if (nr === ansicht) takt = setTimeout(nachladen, 4000);
+  };
+  takt = setTimeout(nachladen, 4000);
+}
+
+async function halle(){
+  const nr = ansicht;
+  const {siege} = await api('halle');
+  if (nr !== ansicht) return;
+  if (!siege.length) return setze(karte(el('h2', {}, 'Noch ist die Halle leer'), el('p', {}, 'Tragt in einer Runde den ersten Sieger ein.')));
+  const rang = {};
+  for (const s of siege) (rang[s.sieger.id] ||= {p:s.sieger, n:0}).n++;
+  setze(
+    karte(el('h2', {}, '👑 Wanderpokal'), el('div', {class:'zeile'}, bild(siege[0].sieger), el('b', {}, siege[0].sieger.name))),
+    karte(el('h2', {}, 'Rangliste'), ...Object.values(rang).sort((a,b) => b.n - a.n).map((e,i) =>
+      el('div', {class:'zeile msg'}, el('b', {}, ['🥇','🥈','🥉'][i] || (i+1) + '.'), bild(e.p),
+        el('div', {class:'rest'}, e.p.name), el('b', {}, e.n + (e.n === 1 ? ' Sieg' : ' Siege'))))),
+    karte(el('h2', {}, 'Letzte Spiele'), ...siege.slice(0,30).map(s => el('div', {class:'zeile msg'},
+      el('div', {class:'rest'}, el('div', {}, s.sieger.name + ' · ' + s.punkte + ' Punkte'),
+        el('div', {class:'klein'}, s.runde + ' · ' + new Date(s.zeit).toLocaleDateString('de-DE'))),
+      el('button', {class:'hell', style:'width:auto;margin:0', onclick:() => {
+        if (confirm('Diesen Eintrag löschen?')) tu(null, async () => { await api('sieg-loeschen', {siegId:s.id}); zeige(); });
+      }}, '✕')))));
+}
+
+tu(null, async () => {
+  if (token) { setze(karte(el('p', {}, 'Lade …'))); try { ich = (await api('ich')).ich; } catch(e) { if (token) { setze(karte(el('p', {}, e.message), el('button', {onclick:() => location.reload()}, 'Nochmal'))); return; } } }
+  if (ich) await nachAnmeldung(); else zeige();
+});
+</script>
+</body>
+</html>
