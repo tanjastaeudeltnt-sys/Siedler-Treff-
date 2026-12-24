@@ -1,9 +1,0 @@
-{
-  "name": "Siedler-Treff",
-  "short_name": "Siedler",
-  "start_url": "/",
-  "display": "standalone",
-  "background_color": "#f3e4c3",
-  "theme_color": "#8c3b1f",
-  "icons": [{ "src": "/icon.png", "sizes": "512x512", "type": "image/png" }]
-}
