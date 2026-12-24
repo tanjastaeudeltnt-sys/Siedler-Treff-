@@ -29,6 +29,22 @@ nav button{margin:0;border:0;border-radius:0;background:none;font-size:.8rem;opa
 nav button span{display:block;font-size:1.5rem}
 nav button.an{opacity:1;background:#0003}
 .msg{margin-bottom:12px}
+nav button{padding:8px 0;font-size:.72rem;min-width:0}
+.hinweis{min-height:2.6em;margin:6px 0;font-size:.95rem}
+.hand{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin-bottom:8px;text-align:center}
+.hand div{background:var(--karte);border:2px solid #c9a86a;border-radius:10px;padding:6px 0;font-size:1.2rem}
+.hand b,.hand small{display:block}.hand small{font-size:.62rem}
+summary{font-weight:bold;cursor:pointer;padding:2px 0}
+details[open] summary{margin-bottom:10px}
+.zahlen{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.treppe{display:flex;align-items:flex-end;gap:8px;text-align:center}
+.treppe>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.treppe .stufe{background:var(--gold);border-radius:8px 8px 0 0;font-size:1.5rem;display:grid;place-items:center;margin-top:6px}
+.treppe .bild{margin:auto}
+.abz{display:inline-block;background:var(--sand);border-radius:20px;padding:3px 9px;font-size:.78rem;margin:3px 3px 0 0}
+.foto{width:100%;border-radius:10px;margin-top:6px}
+.konfetti{position:fixed;top:-20px;z-index:20;pointer-events:none;animation:fall 2.8s linear forwards}
+@keyframes fall{to{transform:translateY(105vh) rotate(720deg)}}
 #meldung{position:fixed;left:16px;right:16px;bottom:100px;background:var(--tinte);color:#fff;padding:12px;border-radius:10px;text-align:center;z-index:5}
 .gruss{position:fixed;inset:0;background:#000a;display:grid;place-items:center;padding:24px;z-index:9}
 .gruss .karte{max-width:380px;text-align:center;font-size:1.15rem}
@@ -40,6 +56,8 @@ nav button.an{opacity:1;background:#0003}
 <main id="inhalt"></main>
 <nav id="nav" hidden></nav>
 <div id="meldung" hidden></div>
+<script src="/reise.js"></script>
+<script src="/assist.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const merk = {
@@ -94,9 +112,9 @@ function zeige(){
   clearTimeout(takt); ansicht++;
   $('nav').hidden = !ich;
   if (!ich) return anmeldung();
-  $('nav').replaceChildren(...[['start','🏠','Start'],['runden','💬','Runden'],['halle','🏆','Ruhmeshalle']].map(([k,s,t]) =>
+  $('nav').replaceChildren(...[['start','🏠','Start'],['runden','💬','Runden'],['halle','🏆','Halle'],['reise','🎲','Reise'],['assistent','🧭','Assistent']].map(([k,s,t]) =>
     el('button', {class: tab === k ? 'an' : '', onclick:() => { tab = k; offen = null; zeige(); }}, el('span', {}, s), t)));
-  tu(null, {start, runden, halle}[tab]);
+  tu(null, {start, runden, halle, reise, assistent}[tab]);
 }
 const setze = (...k) => $('inhalt').replaceChildren(...k.filter(Boolean));
 
@@ -214,7 +232,7 @@ async function rundeZeigen(){
     karte(el('h2', {}, '🏆 Sieger eintragen'), wahl, el('label', {}, 'Siegpunkte'), punkte,
       knopf('In die Ruhmeshalle', async () => {
         await api('sieg', {id:rid, sieger:wahl.value, punkte:Number(punkte.value)});
-        fuellen(await api('runde?id=' + rid)); melde('Eingetragen!');
+        fuellen(await api('runde?id=' + rid)); konfetti(); melde('Eingetragen!');
       })));
   const nachladen = async () => {
     if (nr !== ansicht) return;
@@ -224,24 +242,58 @@ async function rundeZeigen(){
   takt = setTimeout(nachladen, 4000);
 }
 
+function konfetti(){
+  for (let i=0;i<50;i++){
+    const k=el('span',{class:'konfetti'}, ['🎉','⭐','🐑','🌾','🏆'][i%5]);
+    k.style.left=Math.random()*100+'vw'; k.style.animationDelay=Math.random()+'s';
+    document.body.append(k); setTimeout(()=>k.remove(),4200);
+  }
+}
+function abzeichen(id, siege){
+  const meine=siege.filter(s=>s.sieger.id===id);
+  let serie=0, beste=0;
+  for (const s of siege){ serie = s.sieger.id===id ? serie+1 : 0; beste=Math.max(beste,serie); }
+  return [meine.length>=1&&'🌱 Erster Sieg', beste>=3&&'🔥 3 in Folge', meine.length>=5&&'🐑 Schafbaron', meine.length>=10&&'👑 Inselkönig', meine.some(s=>s.punkte>=12)&&'💪 Haushoch'].filter(Boolean);
+}
+async function fotoKlein(file){
+  const img=await createImageBitmap(file);
+  for (const [max,q] of [[640,.7],[520,.6],[400,.5],[300,.4]]){
+    const f=Math.min(1,max/Math.max(img.width,img.height)), c=el('canvas',{width:Math.round(img.width*f),height:Math.round(img.height*f)});
+    c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+    const d=c.toDataURL('image/jpeg',q);
+    if (d.length<90000) return d;
+  }
+  throw new Error('Das Foto ist zu groß.');
+}
 async function halle(){
   const nr = ansicht;
-  const {siege} = await api('halle');
+  const {siege, reise:unterwegs} = await api('halle');
   if (nr !== ansicht) return;
-  if (!siege.length) return setze(karte(el('h2', {}, 'Noch ist die Halle leer'), el('p', {}, 'Tragt in einer Runde den ersten Sieger ein.')));
+  const reiseKarte = unterwegs.length ? karte(el('h2',{},'🎲 Reise-Siedler'), ...unterwegs.slice(0,10).map(s=>el('p',{}, s.name+' · '+s.punkte+' Punkte · '+new Date(s.zeit).toLocaleDateString('de-DE')))) : null;
+  if (!siege.length) return setze(karte(el('h2', {}, 'Noch ist die Halle leer'), el('p', {}, 'Tragt in einer Runde den ersten Sieger ein.')), reiseKarte);
   const rang = {};
   for (const s of siege) (rang[s.sieger.id] ||= {p:s.sieger, n:0}).n++;
+  const liste = Object.values(rang).sort((a,b) => b.n - a.n);
+  const stufe = i => liste[i] ? el('div',{}, bild(liste[i].p), el('b',{},liste[i].p.name), el('div',{class:'klein'}, liste[i].n+(liste[i].n===1?' Sieg':' Siege')),
+    el('div',{class:'stufe', style:'height:'+[90,65,45][i]+'px'}, ['🥇','🥈','🥉'][i])) : el('div');
   setze(
+    karte(el('h2', {}, '🏆 Siegertreppchen'), el('div',{class:'treppe'}, stufe(1), stufe(0), stufe(2))),
     karte(el('h2', {}, '👑 Wanderpokal'), el('div', {class:'zeile'}, bild(siege[0].sieger), el('b', {}, siege[0].sieger.name))),
-    karte(el('h2', {}, 'Rangliste'), ...Object.values(rang).sort((a,b) => b.n - a.n).map((e,i) =>
-      el('div', {class:'zeile msg'}, el('b', {}, ['🥇','🥈','🥉'][i] || (i+1) + '.'), bild(e.p),
-        el('div', {class:'rest'}, e.p.name), el('b', {}, e.n + (e.n === 1 ? ' Sieg' : ' Siege'))))),
-    karte(el('h2', {}, 'Letzte Spiele'), ...siege.slice(0,30).map(s => el('div', {class:'zeile msg'},
-      el('div', {class:'rest'}, el('div', {}, s.sieger.name + ' · ' + s.punkte + ' Punkte'),
-        el('div', {class:'klein'}, s.runde + ' · ' + new Date(s.zeit).toLocaleDateString('de-DE'))),
-      el('button', {class:'hell', style:'width:auto;margin:0', onclick:() => {
-        if (confirm('Diesen Eintrag löschen?')) tu(null, async () => { await api('sieg-loeschen', {siegId:s.id}); zeige(); });
-      }}, '✕')))));
+    karte(el('h2', {}, 'Alle Spieler'), ...liste.map(e => el('div', {class:'msg'},
+      el('div',{class:'zeile'}, bild(e.p), el('div', {class:'rest'}, e.p.name), el('b', {}, e.n)),
+      ...abzeichen(e.p.id, siege).map(a=>el('span',{class:'abz'},a))))),
+    karte(el('h2', {}, '📸 Spiele-Chronik'), ...siege.slice(0,30).map(s => {
+      const datei = el('input',{type:'file', accept:'image/*', hidden:''});
+      datei.onchange = () => tu(null, async () => { await api('sieg-foto', {siegId:s.id, foto:await fotoKlein(datei.files[0])}); zeige(); });
+      return el('div', {class:'msg'}, el('div',{class:'zeile'},
+        el('div', {class:'rest'}, el('div', {}, s.sieger.name + ' · ' + s.punkte + ' Punkte'),
+          el('div', {class:'klein'}, s.runde + ' · ' + new Date(s.zeit).toLocaleDateString('de-DE'))),
+        el('button', {class:'hell', style:'width:auto;margin:0', onclick:() => datei.click()}, '📷'),
+        el('button', {class:'hell', style:'width:auto;margin:0', onclick:() => {
+          if (confirm('Diesen Eintrag löschen?')) tu(null, async () => { await api('sieg-loeschen', {siegId:s.id}); zeige(); });
+        }}, '✕')), datei, s.foto ? el('img',{class:'foto', src:s.foto, alt:'Siegerfoto'}) : null);
+    })),
+    reiseKarte);
 }
 
 tu(null, async () => {

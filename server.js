@@ -205,9 +205,29 @@ async function api(req, url, body) {
 
   if (route === 'GET /api/halle') {
     const siege = meineRunden(ich)
-      .flatMap(r => r.siege.map(s => ({ id: s.id, sieger: person(s.sieger), punkte: s.punkte, zeit: s.zeit, runde: r.name })))
+      .flatMap(r => r.siege.map(s => ({ id: s.id, sieger: person(s.sieger), punkte: s.punkte, zeit: s.zeit, runde: r.name, foto: s.foto })))
       .sort((a, b) => b.zeit - a.zeit);
-    return { siege };
+    return { siege, reise: (ich.reise || []).slice().reverse() };
+  }
+
+  if (route === 'POST /api/sieg-foto') {
+    const s = meineRunden(ich).flatMap(r => r.siege).find(x => x.id === body.siegId);
+    if (!s) throw new Fehler('Eintrag nicht gefunden.', 404);
+    const f = String(body.foto || '');
+    if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(f) || f.length > 90000) throw new Fehler('Das Foto ist ungültig oder zu groß.');
+    if (!s.foto && db.rounds.flatMap(r => r.siege).filter(x => x.foto).length >= 60) throw new Fehler('Das Fotoalbum ist voll (60 Fotos).');
+    s.foto = f;
+    await speichern();
+    return {};
+  }
+
+  if (route === 'POST /api/reise') {
+    const name = text(body.name, 14);
+    const punkte = Number(body.punkte);
+    if (!name || !Number.isInteger(punkte) || punkte < 6 || punkte > 20) throw new Fehler('Ungültiger Eintrag.');
+    ich.reise = [...(ich.reise || []), { name, punkte, zeit: Date.now() }].slice(-30);
+    await speichern();
+    return {};
   }
 
   throw new Fehler('Nicht gefunden.', 404);
@@ -218,6 +238,8 @@ const DATEIEN = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/manifest.json': ['manifest.json', 'application/manifest+json'],
   '/icon.png': ['icon.png', 'image/png'],
+  '/reise.js': ['reise.js', 'text/javascript; charset=utf-8'],
+  '/assist.js': ['assist.js', 'text/javascript; charset=utf-8'],
 };
 
 const server = http.createServer(async (req, res) => {
@@ -236,7 +258,7 @@ const server = http.createServer(async (req, res) => {
     let roh = '';
     for await (const teil of req) {
       roh += teil;
-      if (roh.length > 60000) throw new Fehler('Zu groß.', 413);
+      if (roh.length > 100000) throw new Fehler('Zu groß.', 413);
     }
     let body = {};
     try { body = JSON.parse(roh || '{}') || {}; } catch { throw new Fehler('Ungültige Anfrage.'); }
